@@ -161,6 +161,9 @@ class SwegonModbusConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_STOPBITS: import_data.get(CONF_STOPBITS, DEFAULT_STOPBITS),
         }
 
+        # Match on the connection data too: an entry's unique_id can be stale,
+        # and a second entry for the same device would poll it in parallel.
+        self._async_abort_entries_match({CONF_PORT: port, CONF_UNIT_ID: unit_id})
         await self.async_set_unique_id(unique_id)
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title=f"Swegon CASA RTU {port}", data=data)
