@@ -1,6 +1,28 @@
 {
   "config": {
     "step": {
+      "user": {
+        "title": "Choose connection type",
+        "data": { "transport": "Connection type" }
+      },
+      "tcp": {
+        "title": "Modbus TCP connection",
+        "description": "Enter the address of the Modbus TCP gateway.",
+        "data": {
+          "host": "Host",
+          "port": "TCP port",
+          "unit_id": "Unit ID"
+        }
+      },
+      "reconfigure_tcp": {
+        "title": "Reconfigure Modbus TCP",
+        "description": "Update the Modbus TCP connection parameters.",
+        "data": {
+          "host": "Host",
+          "port": "TCP port",
+          "unit_id": "Unit ID"
+        }
+      },
       "rtu": {
         "title": "RTU serial connection",
         "description": "Enter the serial port settings for the Modbus RTU bus.",
@@ -473,7 +495,7 @@
   },
   "exceptions": {
     "cannot_connect": {
-      "message": "Could not establish a Modbus connection. Check your serial port path and wiring."
+      "message": "Could not establish a Modbus connection. Check your connection settings and wiring."
     },
     "connection_lost": {
       "message": "Modbus connection lost during polling: {error}"

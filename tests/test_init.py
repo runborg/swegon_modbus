@@ -50,6 +50,22 @@ def test_validate_device_config_valid_rtu_returns_config() -> None:
     assert result[DOMAIN][0][CONF_PORT] == MOCK_RTU_ENTRY_DATA["port"]
 
 
+def test_validate_tcp_config_and_reject_invalid_settings() -> None:
+    """TCP has a default network port and rejects invalid endpoints."""
+    from custom_components.swegon_modbus import CONFIG_SCHEMA
+
+    result = CONFIG_SCHEMA({DOMAIN: {"transport": "tcp", "host": "192.0.2.10"}})
+    assert result[DOMAIN][0]["port"] == 502
+    assert result[DOMAIN][0]["unit_id"] == 1
+    for data in (
+        {"transport": "tcp", "port": 506},
+        {"transport": "tcp", "host": "192.0.2.10", "port": 65536},
+        {"transport": "tcp", "host": "192.0.2.10", "baudrate": 38400},
+    ):
+        with pytest.raises(vol.MultipleInvalid):
+            CONFIG_SCHEMA({DOMAIN: data})
+
+
 # ---------------------------------------------------------------------------
 # async_setup — iterates over YAML entries and calls async_init
 # ---------------------------------------------------------------------------

@@ -12,6 +12,10 @@ MODEL: Final = "Swegon CASA"
 
 # Shared configuration keys
 CONF_UNIT_ID: Final = "unit_id"
+CONF_TRANSPORT: Final = "transport"
+TRANSPORT_RTU: Final = "rtu"
+TRANSPORT_TCP: Final = "tcp"
+DEFAULT_TCP_PORT: Final = 502
 
 # RTU-specific configuration keys
 CONF_BAUDRATE: Final = "baudrate"

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 from homeassistant.core import HomeAssistant
 
 from custom_components.swegon_modbus.diagnostics import (
@@ -59,3 +61,13 @@ async def test_diagnostics_contains_register_data(
     assert "data" in result
     # fresh_air_temp should be present after a successful poll
     assert "fresh_air_temp" in result["data"]
+
+
+async def test_tcp_diagnostics_redacts_host(hass: HomeAssistant) -> None:
+    """TCP gateway addresses are not exposed in diagnostics."""
+    entry = MagicMock()
+    entry.data = {"host": "192.0.2.10", "port": 506, "unit_id": 1}
+    entry.runtime_data.data = {}
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    assert result["entry_data"]["host"] == "**REDACTED**"
+    assert result["entry_data"]["port"] == "**REDACTED**"

@@ -8,7 +8,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, SOURCE_IMPORT
-from homeassistant.const import CONF_PORT, Platform
+from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 
@@ -18,12 +18,16 @@ from .const import (
     CONF_PARITY,
     CONF_UNIT_ID,
     CONF_STOPBITS,
+    CONF_TRANSPORT,
     DEFAULT_BAUDRATE,
     DEFAULT_BYTESIZE,
     DEFAULT_PARITY,
     DEFAULT_UNIT_ID,
     DEFAULT_STOPBITS,
+    DEFAULT_TCP_PORT,
     DOMAIN,
+    TRANSPORT_RTU,
+    TRANSPORT_TCP,
 )
 from .coordinator import SwegonModbusCoordinator
 
@@ -41,8 +45,9 @@ PLATFORMS: list[Platform] = [
 type SwegonModbusConfigEntry = ConfigEntry[SwegonModbusCoordinator]
 
 
-_DEVICE_SCHEMA = vol.Schema(
+_RTU_DEVICE_SCHEMA = vol.Schema(
     {
+        vol.Optional(CONF_TRANSPORT): vol.In([TRANSPORT_RTU]),
         vol.Required(CONF_PORT): cv.string,
         vol.Optional(CONF_UNIT_ID, default=DEFAULT_UNIT_ID): vol.All(
             int, vol.Range(min=1, max=247)
@@ -54,8 +59,21 @@ _DEVICE_SCHEMA = vol.Schema(
     }
 )
 
+_TCP_DEVICE_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_TRANSPORT): vol.In([TRANSPORT_TCP]),
+        vol.Required(CONF_HOST): cv.string,
+        vol.Optional(CONF_PORT, default=DEFAULT_TCP_PORT): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=65535)
+        ),
+        vol.Optional(CONF_UNIT_ID, default=DEFAULT_UNIT_ID): vol.All(
+            int, vol.Range(min=1, max=247)
+        ),
+    }
+)
+
 CONFIG_SCHEMA = vol.Schema(
-    {DOMAIN: vol.All(cv.ensure_list, [_DEVICE_SCHEMA])},
+    {DOMAIN: vol.All(cv.ensure_list, [vol.Any(_TCP_DEVICE_SCHEMA, _RTU_DEVICE_SCHEMA)])},
     extra=vol.ALLOW_EXTRA,
 )
 
@@ -96,7 +114,7 @@ async def async_setup_entry(
     try:
         await coordinator.async_config_entry_first_refresh()
     except BaseException:
-        # Ensure the serial port is released if setup fails before unload callbacks
+        # Ensure the connection is released if setup fails before unload callbacks
         # are registered (for example when setup raises ConfigEntryNotReady).
         coordinator.async_disconnect()
         raise

@@ -92,6 +92,25 @@ async def test_successful_update(hass: HomeAssistant) -> None:
     assert coordinator.update_interval == timedelta(seconds=SCAN_INTERVAL_SECONDS)
 
 
+async def test_tcp_coordinator_uses_gateway_and_unit_id(hass: HomeAssistant) -> None:
+    """TCP uses the same polling logic with the configured unit ID."""
+    client = _connected_client()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={"transport": "tcp", "host": "192.0.2.10", "port": 506, "unit_id": 3},
+    )
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.swegon_modbus.coordinator.AsyncModbusTcpClient",
+        return_value=client,
+    ) as client_class:
+        coordinator = SwegonModbusCoordinator(hass, entry)
+    client_class.assert_called_once_with(host="192.0.2.10", port=506, timeout=3)
+    data = await coordinator._async_update_data()
+    assert data["fresh_air_temp"] == pytest.approx(21.5)
+    assert client.read_input_registers.await_args.kwargs["device_id"] == 3
+
+
 # ---------------------------------------------------------------------------
 # Connection failure — UpdateFailed + backoff
 # ---------------------------------------------------------------------------

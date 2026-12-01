@@ -1,6 +1,28 @@
 {
   "config": {
     "step": {
+      "user": {
+        "title": "Välj anslutningstyp",
+        "data": { "transport": "Anslutningstyp" }
+      },
+      "tcp": {
+        "title": "Modbus TCP-anslutning",
+        "description": "Ange adressen till Modbus TCP-gatewayen.",
+        "data": {
+          "host": "Värd",
+          "port": "TCP-port",
+          "unit_id": "Enhets-ID"
+        }
+      },
+      "reconfigure_tcp": {
+        "title": "Konfigurera om Modbus TCP",
+        "description": "Uppdatera anslutningsinställningarna för Modbus TCP.",
+        "data": {
+          "host": "Värd",
+          "port": "TCP-port",
+          "unit_id": "Enhets-ID"
+        }
+      },
       "rtu": {
         "title": "RTU seriell anslutning",
         "description": "Ange seriell portinställning för Modbus RTU-bussen.",

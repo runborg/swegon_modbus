@@ -1,6 +1,6 @@
 # Swegon Modbus — Home Assistant Custom Integration
 
-A Home Assistant custom integration for controlling and monitoring **Swegon CASA** ventilation units (heat-recovery ventilators) via **Modbus RTU (RS-485)**.
+A Home Assistant custom integration for controlling and monitoring **Swegon CASA** ventilation units (heat-recovery ventilators) via **Modbus RTU (RS-485)** or **Modbus TCP**.
 
 The integration is built on top of [pymodbus](https://github.com/pymodbus-dev/pymodbus) using its fully async client, so it never blocks the Home Assistant event loop.
 
@@ -22,7 +22,7 @@ The integration is built on top of [pymodbus](https://github.com/pymodbus-dev/py
 
 ## Features
 
-- Communicates over **Modbus RTU** (RS-485 serial)
+- Communicates over **Modbus RTU** (RS-485 serial) or **Modbus TCP**
 - Configurable via the **UI** (Settings → Integrations) or directly in **`configuration.yaml`**
 - Polling interval: **10 seconds** (adjusts automatically with exponential back-off on repeated failures)
 - Clean disconnect on integration unload/reload
@@ -52,6 +52,7 @@ The integration is built on top of [pymodbus](https://github.com/pymodbus-dev/py
 ### Hardware
 
 To use this integration with **Modbus RTU** you need something that converts RS-485 to a serial/USB interface, such as a USB-to-RS485 adapter.
+For Modbus TCP, use a gateway that translates standard Modbus TCP to the unit's RS-485 Modbus RTU connection. Configure its serial settings to match the unit. Transparent RTU-over-TCP is not supported.
 
 On the Swegon CASA unit, the RJ45 port intended for SEC/SEM accessories is used for Modbus. If the cable is wired to the 568B standard, the RS-485 connections are:
 
@@ -85,7 +86,7 @@ You can set up the integration either through the UI or via `configuration.yaml`
 
 1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **Swegon Modbus**.
-3. Enter the serial port path and serial parameters.
+3. Choose RTU or TCP, then enter the serial settings or the gateway host, TCP port, and unit ID.
 4. The integration tests the connection before saving. If the test fails, correct the settings and try again.
 
 ### Option B — `configuration.yaml`
@@ -113,18 +114,33 @@ swegon_modbus:
     baudrate: 38400
 ```
 
+#### Modbus TCP
+
+```yaml
+swegon_modbus:
+  transport: tcp
+  host: 192.168.1.50
+  port: 502               # optional — default: 502
+  unit_id: 1              # optional — default: 1
+```
+
+For RTU, `transport: rtu` is optional, so existing configurations remain valid. RTU and TCP entries can also be mixed in a YAML list.
+If replacing a manually configured Home Assistant Modbus hub, avoid polling the same unit through both integrations at once; some gateways allow only one client or can overload the serial bus. This integration provides a temperature setpoint number entity, not a climate entity.
+
 > **Note:** When using `configuration.yaml`, Home Assistant creates a config entry automatically on startup. No connection test is performed at import time — the device may be temporarily offline without preventing startup. You can manage or remove the entry later under **Settings → Devices & Services**.
 
 ### Configuration parameters
 
 | Parameter | Required | Default | Description |
 |---|---|---|---|
-| `port` | **Yes** | — | Serial device path, e.g. `/dev/ttyUSB0` or `COM3` |
+| `transport` | No | `rtu` | `rtu` for serial, `tcp` for a Modbus TCP gateway |
+| `host` | TCP | — | Gateway hostname or IP address |
+| `port` | RTU | TCP: `502` | Serial device path for RTU; network port for TCP |
 | `unit_id` | No | `1` | Modbus unit ID, 1–247 |
-| `baudrate` | No | `38400` | Communication speed in bps (Swegon CASA default) |
-| `bytesize` | No | `8` | Number of data bits (5, 6, 7, or 8) |
-| `parity` | No | `N` | Parity: `N` (none), `E` (even), `O` (odd) — Swegon CASA uses `N` |
-| `stopbits` | No | `1` | Number of stop bits (1 or 2) |
+| `baudrate` | RTU only | `38400` | Communication speed in bps (Swegon CASA default) |
+| `bytesize` | RTU only | `8` | Number of data bits (5, 6, 7, or 8) |
+| `parity` | RTU only | `N` | Parity: `N` (none), `E` (even), `O` (odd) — Swegon CASA uses `N` |
+| `stopbits` | RTU only | `1` | Number of stop bits (1 or 2) |
 
 ---
 
@@ -181,6 +197,7 @@ A ready-made Home Assistant dashboard is included in the repository as [`swegon.
 | Integration shows as unavailable | Device offline or wrong serial port | Check cable and port path |
 | "Failed to connect" when adding via UI | Wrong device path or serial parameters | Correct the settings and retry |
 | RTU serial port not found | Wrong device path | Check `ls /dev/tty*` on Linux; ensure HA has permission to access the port |
+| TCP connection fails | Wrong host, TCP port, unit ID, or gateway settings | Check the gateway network and RS-485 configuration |
 | All sensors show `Unknown` after setup | Device connected but wrong unit ID | Verify the unit ID in the Swegon service menu |
 | Values unchanged for a long time | Polling back-off after repeated failures | Check HA logs for connection errors; verify device is reachable |
 | Entities missing after update | Entity registry may be stale | Reload the integration under **Settings → Devices & Services** |

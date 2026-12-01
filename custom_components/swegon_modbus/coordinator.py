@@ -9,11 +9,11 @@ import logging
 import struct
 from typing import TYPE_CHECKING, Any
 
-from pymodbus.client import AsyncModbusSerialClient
+from pymodbus.client import AsyncModbusSerialClient, AsyncModbusTcpClient
 from pymodbus.exceptions import ConnectionException, ModbusException
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -25,6 +25,7 @@ from .const import (
     CONF_PARITY,
     CONF_UNIT_ID,
     CONF_STOPBITS,
+    CONF_TRANSPORT,
     DATA_TYPE_ASCII,
     DATA_TYPE_FLOAT32,
     DATA_TYPE_INT16,
@@ -34,6 +35,8 @@ from .const import (
     DOMAIN,
     INPUT_TYPE_INPUT,
     SCAN_INTERVAL_SECONDS,
+    TRANSPORT_RTU,
+    TRANSPORT_TCP,
 )
 from .models import (
     BINARY_SENSOR_DESCRIPTIONS,
@@ -228,8 +231,15 @@ class SwegonModbusCoordinator(DataUpdateCoordinator[dict[str, float | str | None
     @staticmethod
     def _build_client(
         data: Mapping[str, Any],
-    ) -> AsyncModbusSerialClient:
-        """Instantiate the Modbus RTU serial transport from config entry data."""
+    ) -> AsyncModbusSerialClient | AsyncModbusTcpClient:
+        """Instantiate the configured Modbus transport."""
+        transport = data.get(CONF_TRANSPORT, TRANSPORT_RTU)
+        if transport == TRANSPORT_TCP:
+            return AsyncModbusTcpClient(
+                host=data[CONF_HOST], port=data[CONF_PORT], timeout=3
+            )
+        if transport != TRANSPORT_RTU:
+            raise ValueError(f"Unsupported Modbus transport: {transport}")
         return AsyncModbusSerialClient(
             port=data[CONF_PORT],
             baudrate=data[CONF_BAUDRATE],

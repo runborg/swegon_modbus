@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -19,11 +20,22 @@ from custom_components.swegon_modbus.const import (
     CONF_PARITY,
     CONF_UNIT_ID,
     CONF_STOPBITS,
+    CONF_TRANSPORT,
     DOMAIN,
 )
-from homeassistant.const import CONF_PORT
+from homeassistant.const import CONF_HOST, CONF_PORT
 
 from .fixtures import MOCK_RTU_ENTRY_DATA, mock_register_result
+
+
+async def _start_rtu_flow(hass: HomeAssistant):
+    """Start a user flow and select the serial transport."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TRANSPORT: "rtu"}
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -61,9 +73,7 @@ def _rtu_connect_patch(connected: bool = True):
 async def test_rtu_flow_success(hass: HomeAssistant) -> None:
     """Full user flow creates an RTU config entry."""
     with _rtu_connect_patch() as client:
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _start_rtu_flow(hass)
         assert result["type"] == FlowResultType.FORM
         assert result["step_id"] == "rtu"
 
@@ -95,9 +105,7 @@ async def test_rtu_flow_success(hass: HomeAssistant) -> None:
 
 async def test_rtu_flow_cannot_connect(hass: HomeAssistant) -> None:
     """RTU flow shows 'cannot_connect' and presents the form again."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _start_rtu_flow(hass)
 
     with _rtu_connect_patch(connected=False):
         result = await hass.config_entries.flow.async_configure(
@@ -123,9 +131,7 @@ async def test_rtu_flow_cannot_connect(hass: HomeAssistant) -> None:
 
 async def test_rtu_flow_connect_raises_exception(hass: HomeAssistant) -> None:
     """RTU flow shows 'cannot_connect' when connect() raises an exception."""
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
+    result = await _start_rtu_flow(hass)
 
     with patch(
         "custom_components.swegon_modbus.config_flow.AsyncModbusSerialClient"
@@ -159,9 +165,7 @@ async def test_rtu_flow_connect_raises_exception(hass: HomeAssistant) -> None:
 async def test_duplicate_rtu_entry_aborts(hass: HomeAssistant) -> None:
     """A second RTU entry with the same port/unit ID is aborted."""
     with _rtu_connect_patch():
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result = await _start_rtu_flow(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
             {
@@ -175,9 +179,7 @@ async def test_duplicate_rtu_entry_aborts(hass: HomeAssistant) -> None:
         )
         assert result["type"] == FlowResultType.CREATE_ENTRY
 
-        result2 = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
-        )
+        result2 = await _start_rtu_flow(hass)
         result2 = await hass.config_entries.flow.async_configure(
             result2["flow_id"],
             {
@@ -387,6 +389,140 @@ async def test_is_matching_allows_parallel_user_flows(
     )
     assert result1["type"] == FlowResultType.FORM
     assert result2["type"] == FlowResultType.FORM
+
+
+TCP_DATA = {
+    CONF_TRANSPORT: "tcp",
+    CONF_HOST: "192.0.2.10",
+    CONF_PORT: 506,
+    CONF_UNIT_ID: 1,
+}
+
+
+@pytest.fixture
+def mock_tcp_entry_setup():
+    """Prevent real network access when flows create TCP entries."""
+    with patch(
+        "custom_components.swegon_modbus.async_setup_entry",
+        new=AsyncMock(return_value=True),
+    ):
+        yield
+
+
+async def _start_tcp_flow(hass: HomeAssistant):
+    """Start a user flow and select TCP."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["step_id"] == "user"
+    return await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TRANSPORT: "tcp"}
+    )
+
+
+async def test_tcp_flow_success_and_duplicate(
+    hass: HomeAssistant, mock_tcp_entry_setup
+) -> None:
+    """TCP setup validates the correct endpoint and prevents duplicates."""
+    result = await _start_tcp_flow(hass)
+    assert result["step_id"] == "tcp"
+    with patch(
+        "custom_components.swegon_modbus.config_flow.AsyncModbusTcpClient"
+    ) as client_class:
+        client = client_class.return_value
+        client.connect = AsyncMock(return_value=True)
+        client.read_input_registers = AsyncMock(return_value=mock_register_result())
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {k: v for k, v in TCP_DATA.items() if k != CONF_TRANSPORT}
+        )
+        client_class.assert_called_once_with(host="192.0.2.10", port=506, timeout=3)
+        client.read_input_registers.assert_awaited_once_with(6000, count=1, device_id=1)
+        client.close.assert_called_once()
+
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"] == TCP_DATA
+    result = await _start_tcp_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {k: v for k, v in TCP_DATA.items() if k != CONF_TRANSPORT}
+    )
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+
+async def test_tcp_flow_fails_on_register_error(hass: HomeAssistant) -> None:
+    """A reachable gateway without a responding Swegon unit is rejected."""
+    result = await _start_tcp_flow(hass)
+    with patch(
+        "custom_components.swegon_modbus.config_flow.AsyncModbusTcpClient"
+    ) as client_class:
+        client = client_class.return_value
+        client.connect = AsyncMock(return_value=True)
+        response = MagicMock()
+        response.isError.return_value = True
+        client.read_input_registers = AsyncMock(return_value=response)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {k: v for k, v in TCP_DATA.items() if k != CONF_TRANSPORT}
+        )
+        client.close.assert_called_once()
+    assert result["type"] == FlowResultType.FORM
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def test_tcp_import_and_reconfigure(
+    hass: HomeAssistant, mock_tcp_entry_setup
+) -> None:
+    """TCP import and reconfiguration preserve endpoint and unit ID."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_IMPORT}, data=TCP_DATA
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    assert result["step_id"] == "reconfigure_tcp"
+    new_data = {CONF_HOST: "192.0.2.11", CONF_PORT: 507, CONF_UNIT_ID: 2}
+    with patch(
+        "custom_components.swegon_modbus.config_flow.AsyncModbusTcpClient"
+    ) as client_class:
+        client = client_class.return_value
+        client.connect = AsyncMock(return_value=True)
+        client.read_input_registers = AsyncMock(return_value=mock_register_result())
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], new_data
+        )
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data == {CONF_TRANSPORT: "tcp", **new_data}
+    assert entry.unique_id == "tcp_192.0.2.11_507_2"
+
+
+async def test_tcp_import_duplicate_stale_unique_id(hass: HomeAssistant) -> None:
+    """An existing TCP endpoint is not imported twice even with a stale ID."""
+    MockConfigEntry(domain=DOMAIN, unique_id="stale", data=TCP_DATA).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_IMPORT}, data=TCP_DATA
+    )
+    assert result["reason"] == "already_configured"
+
+
+async def test_tcp_reconfigure_rejects_an_existing_endpoint(
+    hass: HomeAssistant,
+) -> None:
+    """Reconfiguring cannot make two entries poll the same TCP endpoint."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="tcp_192.0.2.11_507_2",
+        data={CONF_TRANSPORT: "tcp", CONF_HOST: "192.0.2.11", CONF_PORT: 507, CONF_UNIT_ID: 2},
+    )
+    entry.add_to_hass(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id="stale", data=TCP_DATA).add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {k: v for k, v in TCP_DATA.items() if k != CONF_TRANSPORT}
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.data[CONF_HOST] == "192.0.2.11"
 
 
 # ---------------------------------------------------------------------------
